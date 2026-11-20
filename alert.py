@@ -30,13 +30,11 @@ import requests
 # ---------------------------------------------------------------- settings
 
 FEEDS = [
-    # Verified working (ynet breaking news, ~75 items a day)
-    "https://www.ynet.co.il/Integration/StoryRss1854.xml",
-    # ynet main news
-    "https://www.ynet.co.il/Integration/StoryRss2.xml",
-    # Not verified - the script skips any feed that fails. Check the log.
-    "https://rss.walla.co.il/feed/22",
-    "https://www.maariv.co.il/Rss/RssFeedsMivzakiChadashot",
+    # All checked working on 20 Nov 2026. The script skips any feed that fails.
+    "https://www.ynet.co.il/Integration/StoryRss1854.xml",    # ynet breaking news
+    "https://www.maariv.co.il/rss/rssfeedsmivzakichadashot",  # Maariv breaking news
+    "https://www.inn.co.il/Rss.aspx",                         # Arutz 7 breaking news
+    # Kan has no official RSS. Add it here if one appears.
 ]
 
 STATE_FILE = "state.json"
@@ -54,7 +52,7 @@ TOPIC = [
 PLACES = [
     "תל אביב", "ת\"א", "תל-אביב", "קפלן", "עזריאלי", "איילון", "השלום",
     "הבימה", "דיזנגוף", "אבן גבירול", "בגין", "ארלוזורוב", "לה גווארדיה",
-    "גלילות", "מרכז הארץ", "באזור המרכז", "גוש דן", "רמת גן", "בני ברק",
+    "גלילות", "מרכז הארץ", "באזור המרכז", "במרכז הארץ", "גוש דן", "רמת גן", "בני ברק",
     "פתח תקווה", "בר אילן", "גהה",
 ]
 # Road numbers need an exact match (so 4 does not match 40 or 44)
@@ -75,6 +73,8 @@ ONGOING = [
 ]
 
 CLOCK = re.compile(r"(?<!\d)((?:[01]?\d|2[0-3]):[0-5]\d)(?!\d)")
+# "במרכז" alone = central Israel, but not "במרכז ירושלים", "במרכז העיר" etc.
+CENTER_RE = re.compile(r"במרכז(?![\w\-])(?!\s+(?:ירושלים|חיפה|באר|העיר|של|המסחרי|הקניות|הכנסים|לבריאות|רפואי))")
 ROAD_RE = re.compile(r"(?:כביש|כבישים|נתיבי)\s*(" + "|".join(ROADS) + r")(?!\d)")
 
 IL_TZ = timezone(timedelta(hours=2))  # good enough for "is this clock time later today"
@@ -101,6 +101,8 @@ def classify(title: str, summary: str = "", now: datetime | None = None):
     text = " " + clean(f"{title} {summary}")
     topic = hits(text, TOPIC)
     places = hits(text, PLACES) + [f"כביש {m}" for m in ROAD_RE.findall(text)]
+    if CENTER_RE.search(text):
+        places.append("במרכז")
     if not topic or not places:
         return None, {}
 
@@ -114,7 +116,9 @@ def classify(title: str, summary: str = "", now: datetime | None = None):
         if (int(h), int(m)) > (now.hour, now.minute):
             up.append(f"{h}:{m}")
 
-    kind = "upcoming" if len(up) > len(on) else "ongoing"
+    # A tie counts as upcoming: "blocking in Jerusalem, another protest expected
+    # in the center" must ring. Better one extra loud alert than a missed one.
+    kind = "upcoming" if up and len(up) >= len(on) else "ongoing"
     return kind, {"places": sorted(set(places)), "up": up, "on": on}
 
 
@@ -235,6 +239,8 @@ if __name__ == "__main__":
             "עומס כבד בכביש 40",
             "מרכז הקניות בתל אביב נפתח מחדש",
             "הפגנות בירושלים מול מעון ראש הממשלה",
+            "מפגינים חרדים חוסמים כבישים בירושלים, הפגנה נוספת צפויה במרכז",
+            "הפגנה במרכז ירושלים",
         ]
         for s in samples:
             k, d = classify(s, now=noon)
