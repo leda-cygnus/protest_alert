@@ -2,8 +2,8 @@ name: protest-alerts
 
 on:
   schedule:
-    # Every 15 min, Sun-Thu, 05:00-16:45 UTC (= 07:00-18:45 Israel winter time)
-    - cron: "*/15 5-16 * * 0-4"
+    # Every hour, Sun-Thu, 05:00-16:45 UTC (= 07:00-18:45 Israel winter time)
+    - cron: "7 5-16 * * 0-4"
   workflow_dispatch: {}   # lets you run it by hand from the Actions tab
 
 permissions:
