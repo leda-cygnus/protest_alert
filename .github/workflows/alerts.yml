@@ -2,9 +2,14 @@ name: protest-alerts
 
 on:
   schedule:
-    # Every hour, Sun-Thu, 05:00-16:45 UTC (= 07:00-18:45 Israel winter time)
+    # Every 15 min, Sun-Thu, 05:00-16:45 UTC (= 07:00-18:45 Israel winter time)
     - cron: "7 5-16 * * 0-4"
-  workflow_dispatch: {}   # lets you run it by hand from the Actions tab
+  workflow_dispatch:      # "Run workflow" button in the Actions tab
+    inputs:
+      test_headline:
+        description: "Test: type a headline (leave empty for a normal run)"
+        required: false
+        default: ""
 
 permissions:
   contents: write         # needed to save state.json (remembers what was sent)
@@ -30,9 +35,11 @@ jobs:
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TEST_HEADLINE: ${{ github.event.inputs.test_headline }}
         run: python alert.py
 
       - name: Save state
+        if: ${{ github.event.inputs.test_headline == '' || github.event.inputs.test_headline == null }}
         run: |
           git config user.name "alerts-bot"
           git config user.email "alerts-bot@users.noreply.github.com"
