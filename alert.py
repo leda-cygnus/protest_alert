@@ -42,18 +42,42 @@ MAX_ITEM_AGE_HOURS = 12      # ignore older news
 DEDUPE_WINDOW_HOURS = 6      # same event within this time = repeat
 SIMILARITY = 0.55            # 0..1, how similar two titles must be to count as same event
 
-# Topic: at least one must match. Stems, so prefixes/plurals still match.
-TOPIC = [
-    "הפגנ", "מפגינ", "מחא", "עצרת", "צעדת", "צעדה", "חסימ", "נחסמ",
-    "חוסמים", "חסמו", "סגירת כביש", "כבישים ייסגרו", "הסדרי תנועה",
+# Topic. STRONG words are clearly a protest/road block anywhere in Israel.
+# WEAK words ("מחאה" can also be a diplomatic protest) count only in the center.
+TOPIC_STRONG = [
+    "הפגנ", "מפגינ", "חסימ", "נחסמ", "חוסמים", "חוסמות", " חסמו",
+    "עצרת", "צעדת", "צעדה", "מתפרע",
+]
+TOPIC_WEAK = ["מחא", "סגירת כביש", "כבישים ייסגרו", "הסדרי תנועה"]
+
+# Protests outside Israel: never alert
+FOREIGN = [
+    "באיראן", "איראן", "בלבנון", "בסוריה", "בארה\"ב", "בארצות הברית", "באירופה",
+    "בבריטניה", "בלונדון", "בפריז", "בצרפת", "בגרמניה", "בניו יורק",
+    "בוושינגטון", "בחו\"ל", "בעולם", "בטורקיה", "בירדן", "במצרים", "ברוסיה",
+    "באוקראינה", "בסין", "בהודו", "באוסטרליה", "בקנדה", "באמסטרדם",
+    "בברלין", "באוניברסיט", "בקמפוס",
 ]
 
 # Place: at least one must match. Add your office street / junction here.
 PLACES = [
-    "תל אביב", "ת\"א", "תל-אביב", "קפלן", "עזריאלי", "איילון", "השלום",
-    "הבימה", "דיזנגוף", "אבן גבירול", "בגין", "ארלוזורוב", "לה גווארדיה",
-    "גלילות", "מרכז הארץ", "באזור המרכז", "במרכז הארץ", "גוש דן", "רמת גן", "בני ברק",
-    "פתח תקווה", "בר אילן", "גהה",
+    # Areas and big roads (count even if another city is also mentioned)
+    "תל אביב", "ת\"א", "תל-אביב", "איילון", "גהה", "מסובים", "אלוף שדה",
+    "אם המושבות", "מחלף גנות", "גלילות", "מרכז הארץ", "באזור המרכז",
+    "במרכז הארץ", "גוש דן", "רמת גן", "בני ברק", "פתח תקווה", "גבעתיים",
+    "חולון", "הרצליה", "קיבוץ גלויות", "מחלף השלום", "דרך השלום",
+    "צומת השלום", "עזריאלי", "צומת בר אילן", "מחלף בר אילן",
+    "אוניברסיטת בר אילן",
+]
+# Street names that also exist in other cities: count only if
+# no other city is named in the same headline.
+STREETS = [
+    "קפלן", "הבימה", "דיזנגוף", "אבן גבירול", "ארלוזורוב", "דרך בגין",
+    "מנחם בגין", "רחוב בגין", "לה גווארדיה", "רוטשילד",
+]
+OTHER_CITY = [
+    "ירושלים", "בי-ם", "י-ם", "בירושלים", "חיפה", "באר שבע", "בית שמש",
+    "אשדוד", "ביתר", "מודיעין עילית", "אלעד", "צפת", "טבריה", "נתניה",
 ]
 # Road numbers need an exact match (so 4 does not match 40 or 44)
 ROADS = ["1", "2", "4", "20", "481"]
@@ -97,13 +121,26 @@ def hits(text: str, words) -> list:
 
 
 def classify(title: str, summary: str = "", now: datetime | None = None):
-    """Return (kind, details). kind is 'upcoming', 'ongoing' or None."""
+    """Return (kind, details).
+    kind: 'upcoming' or 'ongoing' (or None = ignore)
+    details['center']: True = center of Israel -> LOUD, False = elsewhere -> silent
+    """
     text = " " + clean(f"{title} {summary}")
-    topic = hits(text, TOPIC)
+    if hits(text, FOREIGN):
+        return None, {}
+
+    strong = hits(text, TOPIC_STRONG)
+    weak = hits(text, TOPIC_WEAK)
+
     places = hits(text, PLACES) + [f"כביש {m}" for m in ROAD_RE.findall(text)]
     if CENTER_RE.search(text):
         places.append("במרכז")
-    if not topic or not places:
+    if not hits(text, OTHER_CITY):
+        places += hits(text, STREETS)
+    center = bool(places)
+
+    # Center: any protest word. Elsewhere: only strong protest words.
+    if not (strong or (center and weak)):
         return None, {}
 
     up = hits(text, UPCOMING)
@@ -119,7 +156,14 @@ def classify(title: str, summary: str = "", now: datetime | None = None):
     # A tie counts as upcoming: "blocking in Jerusalem, another protest expected
     # in the center" must ring. Better one extra loud alert than a missed one.
     kind = "upcoming" if up and len(up) >= len(on) else "ongoing"
-    return kind, {"places": sorted(set(places)), "up": up, "on": on}
+    where = sorted(set(places)) if center else (hits(text, OTHER_CITY) or ["בארץ"])
+    return kind, {"places": where, "center": center, "up": up, "on": on}
+
+
+def label(kind, center):
+    if center:
+        return "🚨 צפויה הפגנה במרכז" if kind == "upcoming" else "🚧 מתרחש עכשיו במרכז"
+    return "ℹ️ צפויה הפגנה (מחוץ למרכז)" if kind == "upcoming" else "ℹ️ מתרחש עכשיו (מחוץ למרכז)"
 
 
 def load_state():
@@ -219,16 +263,30 @@ def main():
         if is_repeat(title, d["places"], kind, state["recent"]):
             print("Repeat, skipped:", title)
             continue
-        icon = "🚨 צפויה הפגנה" if kind == "upcoming" else "ℹ️ מתרחש עכשיו"
-        send(f"{icon}\n{title}\n📍 {', '.join(d['places'])}\n{link}", silent=(kind != "upcoming"))
+        send(f"{label(kind, d['center'])}\n{title}\n📍 {', '.join(d['places'])}\n{link}",
+             silent=not d["center"])
         state["recent"].append({"time": now.isoformat(), "title": title,
                                 "places": d["places"], "kind": kind})
 
     save_state(state)
 
 
+def run_test(headline):
+    """Classify one headline you typed and send the result to Telegram."""
+    kind, d = classify(headline)
+    if kind:
+        sound = "LOUD" if d["center"] else "silent"
+        send(f"🧪 TEST → {sound}\n{label(kind, d['center'])}\n{headline}\n📍 {', '.join(d['places'])}",
+             silent=not d["center"])
+    else:
+        send(f"🧪 TEST → ❌ ignored\n{headline}", silent=False)
+    print("Test result:", kind, d)
+
+
 if __name__ == "__main__":
-    if len(sys.argv) > 1 and sys.argv[1] == "test":
+    if os.environ.get("TEST_HEADLINE", "").strip():
+        run_test(os.environ["TEST_HEADLINE"].strip())
+    elif len(sys.argv) > 1 and sys.argv[1] == "test":
         noon = datetime(2026, 11, 19, 12, 0, tzinfo=IL_TZ)
         samples = [
             "הפגנה צפויה הערב בקפלן: כבישים ייחסמו החל מ-18:00",
@@ -241,9 +299,22 @@ if __name__ == "__main__":
             "הפגנות בירושלים מול מעון ראש הממשלה",
             "מפגינים חרדים חוסמים כבישים בירושלים, הפגנה נוספת צפויה במרכז",
             "הפגנה במרכז ירושלים",
+            "מפגינים חוסמים כבישים ברחוב בר אילן בירושלים",
+            "הפגנה צפויה בגין מעצר עריק בירושלים",
+            "מחאה צפויה נגד הסכם השלום מול הכנסת",
+            "הפגנה צפויה במחלף השלום",
+            "הפגנה צפויה בצומת מסובים",
+            "הפגנה צפויה ברחוב קפלן",
+            "מפגינים חרדים חוסמים את התנועה בצומת גבעת משה בירושלים",
+            "צפויה הפגנה מחר בחיפה",
+            "מפגינים חוסמים את כביש 6 ליד חדרה",
+            "הפגנות ענק באיראן נגד המשטר",
+            "ישראל הגישה מחאה חריפה לשגריר",
+            "מחאת המילואימניקים צפויה מחר בקפלן",
         ]
         for s in samples:
             k, d = classify(s, now=noon)
-            print(f"{str(k):9} | {s} | {d}")
+            sound = "-" if not k else ("LOUD" if d["center"] else "silent")
+            print(f"{sound:6} {str(k):9} | {s} | {d.get('places')}")
     else:
         main()
