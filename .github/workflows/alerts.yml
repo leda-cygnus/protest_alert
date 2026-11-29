@@ -1,9 +1,8 @@
 name: protest-alerts
 
 on:
-  schedule:
-    # Every 15 min, Sun-Thu, 05:00-16:45 UTC (= 07:00-18:45 Israel winter time)
-    - cron: "7 5-16 * * 0-4"
+  # No GitHub schedule: GitHub's own timer is unreliable for small repos.
+  # The schedule lives in cron-job.org, which presses "Run workflow" via the API.
   workflow_dispatch:      # "Run workflow" button in the Actions tab
     inputs:
       test_headline:
