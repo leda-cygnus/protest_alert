@@ -108,10 +108,21 @@ UPCOMING = [
 # Signs it is ALREADY HAPPENING / over
 ONGOING = [
     "כעת", "ברגעים אלה", "חוסמים", " חסמו", "נחסם", "נחסמה", "נחסמו",
-    "נעצר", "עצורים", "פינו", "פונו", "עימותים", "הסתיימ", "נפתח לתנועה",
-    "נפתחו", "שוב נחסם", "מפגינים התפרעו", "הפגינו", "התכנסו", "הגיעו",
-    "נמלטו", "עוכבו", "התפזרו", "פוזרו", "הסתיימה",
+    "נעצר", "עצורים", "פינו", "פונו", "עימותים", "שוב נחסם",
+    "מפגינים התפרעו", "הפגינו", "התכנסו", "הגיעו", "נמלטו", "עוכבו",
 ]
+# Signs the protest is OVER / roads open again
+ENDED = [
+    "הסתיימ", "התפזרו", "נפתח לתנועה", "נפתחו לתנועה", "נפתח מחדש",
+    "הוסרה החסימה", "הכבישים נפתחו", "חזר לתנועה",
+]
+# Follow-up news (arrests, police investigation). Without a block or
+# planning word, the headline only reports what police did.
+AFTERMATH = [
+    "נעצר", "נעצרו", "עוכב", "חשוד", "לחקירה", "כתב אישום", "הואשמ",
+    "שוחרר", "הורחק", "הוגש", "בחשד",
+]
+ACTIVE_HOURS = 3   # a loud center alert in this time = protest already known
 
 CLOCK = re.compile(r"(?<!\d)((?:[01]?\d|2[0-3]):[0-5]\d)(?!\d)")
 # "במרכז" alone = central Israel, but not "במרכז ירושלים", "במרכז העיר" etc.
@@ -205,11 +216,34 @@ def classify(title: str, summary: str = "", now: datetime | None = None):
     # A tie counts as upcoming: "blocking in Jerusalem, another protest expected
     # in the center" must ring. Better one extra loud alert than a missed one.
     kind = "upcoming" if up and len(up) >= len(on) else "ongoing"
+    if hits(t, ENDED) and not up and not block:
+        kind = "ended"
+    # Follow-up news: arrest words, but no road block and nothing planned
+    aftermath = bool(hits(t, AFTERMATH)) and not block and not up
     where = short(places) if center else (short(other) or ["בארץ"])
-    return kind, {"places": where, "center": center, "up": up, "on": on}
+    return kind, {"places": where, "center": center, "up": up, "on": on,
+                  "aftermath": aftermath}
+
+
+def is_loud(kind, d, recent, now):
+    """Decide if the alert rings.
+    - Outside the center, or protest over: silent.
+    - Follow-up news (arrests) in the center: silent if a loud center alert
+      was sent in the last ACTIVE_HOURS (you already know). Otherwise LOUD,
+      because it may be the first sign that a protest is happening now."""
+    if not d["center"] or kind == "ended":
+        return False
+    if d.get("aftermath"):
+        cutoff = now - timedelta(hours=ACTIVE_HOURS)
+        known = any(r.get("loud") and datetime.fromisoformat(r["time"]) > cutoff
+                    for r in recent)
+        return not known
+    return True
 
 
 def label(kind, center):
+    if kind == "ended":
+        return "✅ הסתיים / Over – roads open" + ("" if center else " (outside center)")
     if center:
         return ("🚨 צפויה הפגנה במרכז / Protest expected – center" if kind == "upcoming"
                 else "🚧 מתרחש עכשיו במרכז / Happening now – center")
@@ -361,20 +395,24 @@ def main():
         if is_repeat(title, d["places"], kind, state["recent"]):
             print("Repeat, skipped:", title)
             continue
-        send(message(kind, d, title, link), silent=not d["center"])
+        loud = is_loud(kind, d, state["recent"], now)
+        send(message(kind, d, title, link), silent=not loud)
         state["recent"].append({"time": now.isoformat(), "title": title,
-                                "places": d["places"], "kind": kind})
+                                "places": d["places"], "kind": kind, "loud": loud})
 
     save_state(state)
 
 
 def run_test(headline):
-    """Classify one headline you typed and send the result to Telegram."""
+    """Classify one headline you typed and send the result to Telegram.
+    Uses the real alert history, so follow-up news shows what it would do now."""
     kind, d = classify(headline)
     if kind:
-        sound = "LOUD" if d["center"] else "silent"
-        send(f"🧪 TEST → {sound}\n" + message(kind, d, headline),
-             silent=not d["center"])
+        state = load_state() or {"recent": []}
+        loud = is_loud(kind, d, state.get("recent", []), datetime.now(timezone.utc))
+        note = " (follow-up news)" if d.get("aftermath") else ""
+        send(f"🧪 TEST → {'LOUD' if loud else 'silent'}{note}\n" + message(kind, d, headline),
+             silent=not loud)
     else:
         send(f"🧪 TEST → ❌ ignored\n{headline}", silent=False)
     print("Test result:", kind, d)
