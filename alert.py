@@ -42,21 +42,35 @@ MAX_ITEM_AGE_HOURS = 12      # ignore older news
 DEDUPE_WINDOW_HOURS = 6      # same event within this time = repeat
 SIMILARITY = 0.55            # 0..1, how similar two titles must be to count as same event
 
-# Topic. STRONG words are clearly a protest/road block anywhere in Israel.
-# WEAK words ("מחאה" can also be a diplomatic protest) count only in the center.
-TOPIC_STRONG = [
-    "הפגנ", "מפגינ", "חסימ", "נחסמ", "חוסמים", "חוסמות", " חסמו",
-    "עצרת", "צעדת", "צעדה", "מתפרע",
+# PROTEST words: the headline TITLE must contain one of these.
+# (Summaries often mention protests in passing, which caused false alerts.)
+PROTEST = [
+    "הפגנ", "הפגינו", "מפגינ", "מחאה", "מחאת", "במחאה", "עצרת", "צעדת",
+    "צעדה", "מוחים", "המוחים", "מיצג מחאה", "משמרת מחאה",
 ]
-TOPIC_WEAK = ["מחא", "סגירת כביש", "כבישים ייסגרו", "הסדרי תנועה"]
+# Road-block words count only together with a PROTEST or ACTOR word,
+# so "road blocked after rain / cliff collapse" is ignored.
+BLOCK = ["חסימ", "נחסמ", "חוסמים", "חוסמות", " חסמו", "חסום", "חסומים"]
+ACTORS = ["פעילי", "פעילים", "חרדים", "קנאים", "הפלג", "תושבים", "מילואימניקים",
+          "סטודנטים", "משפחות החטופים", "עובדים", "מתנחלים"]
 
-# Protests outside Israel: never alert
+# Not a protest even if a protest word appears (laws, diplomacy)
+NOT_PROTEST = [
+    "הגבלת ההפגנות", "חוק ההפגנות", "זכות ההפגנה", "מחאה חריפה",
+    "מחאה דיפלומטית", "הגיש מחאה", "הגישה מחאה", "מכתב מחאה",
+]
+# Road blocked for another reason: ignored unless a protest word is present
+OTHER_CAUSE = ["גשמ", "שיטפ", "הצפ", "סערה", "מצוק", "קריסת", "קרס", "תאונ",
+               "עבודות", "שריפ", "דליפ", "חפץ חשוד"]
+
+# Places outside Israel. Ignored unless an Israeli place is also named
+# ("הפגנה בתל אביב נגד המלחמה בעזה" still counts).
 FOREIGN = [
-    "באיראן", "איראן", "בלבנון", "בסוריה", "בארה\"ב", "בארצות הברית", "באירופה",
-    "בבריטניה", "בלונדון", "בפריז", "בצרפת", "בגרמניה", "בניו יורק",
-    "בוושינגטון", "בחו\"ל", "בעולם", "בטורקיה", "בירדן", "במצרים", "ברוסיה",
-    "באוקראינה", "בסין", "בהודו", "באוסטרליה", "בקנדה", "באמסטרדם",
-    "בברלין", "באוניברסיט", "בקמפוס",
+    "לבנון", "ביירות", "סוריה", "דמשק", "איראן", "טהרן", "עזה", "רצועת",
+    "ארה\"ב", "ארצות הברית", "וושינגטון", "ניו יורק", "אירופה", "בריטניה",
+    "לונדון", "פריז", "צרפת", "גרמניה", "ברלין", "טורקיה", "ירדן", "מצרים",
+    "רוסיה", "אוקראינה", "סין", "הודו", "אוסטרליה", "קנדה", "אמסטרדם",
+    "חו\"ל", "בעולם", "קמפוס", "אוניברסיטאות בארה",
 ]
 
 # Place: at least one must match. Add your office street / junction here.
@@ -78,6 +92,8 @@ STREETS = [
 OTHER_CITY = [
     "ירושלים", "בי-ם", "י-ם", "בירושלים", "חיפה", "באר שבע", "בית שמש",
     "אשדוד", "ביתר", "מודיעין עילית", "אלעד", "צפת", "טבריה", "נתניה",
+    "הכנסת", "קריית הממשלה", "יו\"ש", "שומרון", "יהודה ושומרון", "גבעת משה",
+    "אשקלון", "עכו", "נצרת", "אילת", "דימונה", "שדרות", "רחובות", "מודיעין",
 ]
 # Road numbers need an exact match (so 4 does not match 40 or 44)
 ROADS = ["1", "2", "4", "20", "481"]
@@ -93,7 +109,8 @@ UPCOMING = [
 ONGOING = [
     "כעת", "ברגעים אלה", "חוסמים", " חסמו", "נחסם", "נחסמה", "נחסמו",
     "נעצר", "עצורים", "פינו", "פונו", "עימותים", "הסתיימ", "נפתח לתנועה",
-    "נפתחו", "שוב נחסם", "מפגינים התפרעו",
+    "נפתחו", "שוב נחסם", "מפגינים התפרעו", "הפגינו", "התכנסו", "הגיעו",
+    "נמלטו", "עוכבו", "התפזרו", "פוזרו", "הסתיימה",
 ]
 
 CLOCK = re.compile(r"(?<!\d)((?:[01]?\d|2[0-3]):[0-5]\d)(?!\d)")
@@ -120,50 +137,131 @@ def hits(text: str, words) -> list:
     return [w for w in words if w in text]
 
 
+QUOTE_RE = re.compile(r'(?:(?<=^)|(?<=[\s:–\-(]))["“”\'](?![\s])([^"“”]{2,}?)["“”](?=[\s,.:;!?\-–)]|$)')
+
+
+def no_quotes(text: str) -> str:
+    """Remove quoted speech: "נעשה קפלן על סטרואידים" is a quote, not a place.
+    Hebrew abbreviations (ח"כ, ת"א, יו"ר) are kept."""
+    return QUOTE_RE.sub(" ", text)
+
+
+def find_places(text: str):
+    places = hits(text, PLACES) + [f"כביש {m}" for m in ROAD_RE.findall(text)]
+    if CENTER_RE.search(text):
+        places.append("במרכז")
+    other = hits(text, OTHER_CITY)
+    if not other:
+        places += hits(text, STREETS)
+    return places, other
+
+
+def short(names):
+    """['ירושלים', 'בירושלים', 'בי-ם'] -> ['ירושלים']"""
+    out = []
+    for n in sorted(set(names), key=len):
+        if n in ("בי-ם", "י-ם", "בירושלים"):
+            n = "ירושלים"
+        if not any(n == o or n.endswith(o) or o.endswith(n) for o in out):
+            out.append(n)
+    return out
+
+
 def classify(title: str, summary: str = "", now: datetime | None = None):
     """Return (kind, details).
     kind: 'upcoming' or 'ongoing' (or None = ignore)
     details['center']: True = center of Israel -> LOUD, False = elsewhere -> silent
     """
-    text = " " + clean(f"{title} {summary}")
-    if hits(text, FOREIGN):
+    t = " " + no_quotes(clean(title)) + " "
+    sm = " " + no_quotes(clean(summary)) + " "
+
+    # 1. Topic: decided by the TITLE only
+    protest = hits(t, PROTEST)
+    block = hits(t, BLOCK)
+    actor = hits(t, ACTORS)
+    if not (protest or (block and actor)):
+        return None, {}
+    if hits(t, NOT_PROTEST) or (not protest and hits(t, OTHER_CAUSE)):
         return None, {}
 
-    strong = hits(text, TOPIC_STRONG)
-    weak = hits(text, TOPIC_WEAK)
-
-    places = hits(text, PLACES) + [f"כביש {m}" for m in ROAD_RE.findall(text)]
-    if CENTER_RE.search(text):
-        places.append("במרכז")
-    if not hits(text, OTHER_CITY):
-        places += hits(text, STREETS)
+    # 2. Place: title first, summary only if the title names no place
+    places, other = find_places(t)
+    if not places and not other:
+        places, other = find_places(sm)
+    if hits(t, FOREIGN) and not places and not other:
+        return None, {}
     center = bool(places)
 
-    # Center: any protest word. Elsewhere: only strong protest words.
-    if not (strong or (center and weak)):
-        return None, {}
-
-    up = hits(text, UPCOMING)
-    on = hits(text, ONGOING)
-
-    # A clock time later than now = announced for later today
+    # 3. Upcoming or happening: title first, summary only if the title has no sign
+    up, on = hits(t, UPCOMING), hits(t, ONGOING)
     now = now or datetime.now(IL_TZ)
-    for t in CLOCK.findall(text):
-        h, m = t.split(":")
+    for c in CLOCK.findall(t):
+        h, m = c.split(":")
         if (int(h), int(m)) > (now.hour, now.minute):
             up.append(f"{h}:{m}")
+    if not up and not on:
+        up, on = hits(sm, UPCOMING), hits(sm, ONGOING)
 
     # A tie counts as upcoming: "blocking in Jerusalem, another protest expected
     # in the center" must ring. Better one extra loud alert than a missed one.
     kind = "upcoming" if up and len(up) >= len(on) else "ongoing"
-    where = sorted(set(places)) if center else (hits(text, OTHER_CITY) or ["בארץ"])
+    where = short(places) if center else (short(other) or ["בארץ"])
     return kind, {"places": where, "center": center, "up": up, "on": on}
 
 
 def label(kind, center):
     if center:
-        return "🚨 צפויה הפגנה במרכז" if kind == "upcoming" else "🚧 מתרחש עכשיו במרכז"
-    return "ℹ️ צפויה הפגנה (מחוץ למרכז)" if kind == "upcoming" else "ℹ️ מתרחש עכשיו (מחוץ למרכז)"
+        return ("🚨 צפויה הפגנה במרכז / Protest expected – center" if kind == "upcoming"
+                else "🚧 מתרחש עכשיו במרכז / Happening now – center")
+    return ("ℹ️ צפויה הפגנה (מחוץ למרכז) / Protest expected – outside center" if kind == "upcoming"
+            else "ℹ️ מתרחש עכשיו (מחוץ למרכז) / Happening now – outside center")
+
+
+def translate(text: str) -> str | None:
+    """Hebrew -> English. Uses DeepL if the DEEPL_KEY secret exists,
+    otherwise the free MyMemory service (no key). Returns None on failure,
+    and the alert is then sent in Hebrew only."""
+    key = os.environ.get("DEEPL_KEY", "").strip()
+    try:
+        if key:
+            host = "api-free.deepl.com" if key.endswith(":fx") else "api.deepl.com"
+            r = requests.post(
+                f"https://{host}/v2/translate",
+                headers={"Authorization": f"DeepL-Auth-Key {key}"},
+                data={"text": text, "source_lang": "HE", "target_lang": "EN-US"},
+                timeout=15,
+            )
+            if r.ok:
+                return r.json()["translations"][0]["text"].strip()
+            print("DeepL error:", r.status_code, r.text[:150])
+        r = requests.get(
+            "https://api.mymemory.translated.net/get",
+            params={"q": text, "langpair": "he|en",
+                    "de": os.environ.get("TRANSLATE_EMAIL", "")} if os.environ.get("TRANSLATE_EMAIL")
+                   else {"q": text, "langpair": "he|en"},
+            timeout=15,
+        )
+        if r.ok:
+            data = r.json()
+            out = (data.get("responseData") or {}).get("translatedText", "").strip()
+            # MyMemory returns warning text instead of a translation when over its limit
+            if out and data.get("responseStatus") == 200 and "MYMEMORY WARNING" not in out.upper():
+                return html.unescape(out)
+        print("Translation failed:", r.status_code, r.text[:150])
+    except Exception as e:
+        print("Translation error:", e)
+    return None
+
+
+def message(kind, d, title, link=""):
+    en = translate(title)
+    lines = [label(kind, d["center"]), title]
+    if en:
+        lines.append(f"🇬🇧 {en}")
+    lines.append(f"📍 {', '.join(d['places'])}")
+    if link:
+        lines.append(link)
+    return "\n".join(lines)
 
 
 def load_state():
@@ -263,8 +361,7 @@ def main():
         if is_repeat(title, d["places"], kind, state["recent"]):
             print("Repeat, skipped:", title)
             continue
-        send(f"{label(kind, d['center'])}\n{title}\n📍 {', '.join(d['places'])}\n{link}",
-             silent=not d["center"])
+        send(message(kind, d, title, link), silent=not d["center"])
         state["recent"].append({"time": now.isoformat(), "title": title,
                                 "places": d["places"], "kind": kind})
 
@@ -276,7 +373,7 @@ def run_test(headline):
     kind, d = classify(headline)
     if kind:
         sound = "LOUD" if d["center"] else "silent"
-        send(f"🧪 TEST → {sound}\n{label(kind, d['center'])}\n{headline}\n📍 {', '.join(d['places'])}",
+        send(f"🧪 TEST → {sound}\n" + message(kind, d, headline),
              silent=not d["center"])
     else:
         send(f"🧪 TEST → ❌ ignored\n{headline}", silent=False)
