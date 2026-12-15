@@ -22,9 +22,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
@@ -34,6 +34,8 @@ jobs:
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          DEEPL_KEY: ${{ secrets.DEEPL_KEY }}          # optional, better translations
+          TRANSLATE_EMAIL: ${{ secrets.TRANSLATE_EMAIL }}  # optional, raises the free limit
           TEST_HEADLINE: ${{ github.event.inputs.test_headline }}
         run: python alert.py
 
