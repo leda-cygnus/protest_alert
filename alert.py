@@ -321,24 +321,36 @@ def is_repeat(title, places, kind, recent):
     return False
 
 
-def send(text, silent):
+def chat_ids():
+    """TELEGRAM_CHAT_ID can hold several targets, separated by commas:
+    your private chat, a group (-123...), a channel (-100... or @name).
+    The first one is "you": test messages go only there."""
+    return [c.strip() for c in os.environ["TELEGRAM_CHAT_ID"].split(",") if c.strip()]
+
+
+def send(text, silent, only_first=False):
     if os.environ.get("DRY_RUN"):
         print(("[silent] " if silent else "[LOUD]   ") + text.replace("\n", " | "))
         return
     token = os.environ["TELEGRAM_TOKEN"]
-    chat = os.environ["TELEGRAM_CHAT_ID"]
-    r = requests.post(
-        f"https://api.telegram.org/bot{token}/sendMessage",
-        json={
-            "chat_id": chat,
-            "text": text,
-            "disable_notification": silent,
-            "disable_web_page_preview": True,
-        },
-        timeout=20,
-    )
-    if not r.ok:
-        print("Telegram error:", r.status_code, r.text[:200])
+    targets = chat_ids()[:1] if only_first else chat_ids()
+    for chat in targets:
+        try:
+            r = requests.post(
+                f"https://api.telegram.org/bot{token}/sendMessage",
+                json={
+                    "chat_id": chat,
+                    "text": text,
+                    "disable_notification": silent,
+                    "disable_web_page_preview": True,
+                },
+                timeout=20,
+            )
+            if not r.ok:
+                # one broken target must not stop the others
+                print(f"Telegram error for chat {chat}:", r.status_code, r.text[:200])
+        except Exception as e:
+            print(f"Telegram error for chat {chat}:", e)
 
 
 def item_time(entry):
@@ -386,7 +398,8 @@ def main():
 
     if first_run:
         # Do not flood you with old news on the first run
-        send("✅ Protest alerts are running. You will get new items from now on.", silent=True)
+        send("✅ Protest alerts are running. You will get new items from now on.", silent=True,
+             only_first=True)
         save_state(state)
         return
 
@@ -412,9 +425,9 @@ def run_test(headline):
         loud = is_loud(kind, d, state.get("recent", []), datetime.now(timezone.utc))
         note = " (follow-up news)" if d.get("aftermath") else ""
         send(f"🧪 TEST → {'LOUD' if loud else 'silent'}{note}\n" + message(kind, d, headline),
-             silent=not loud)
+             silent=not loud, only_first=True)
     else:
-        send(f"🧪 TEST → ❌ ignored\n{headline}", silent=False)
+        send(f"🧪 TEST → ❌ ignored\n{headline}", silent=False, only_first=True)
     print("Test result:", kind, d)
 
 
