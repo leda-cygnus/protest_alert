@@ -30,11 +30,11 @@ import requests
 # ---------------------------------------------------------------- settings
 
 FEEDS = [
-    # All checked working on 20 Nov 2026. The script skips any feed that fails.
-    "https://www.ynet.co.il/Integration/StoryRss1854.xml",    # ynet breaking news
-    "https://www.maariv.co.il/rss/rssfeedsmivzakichadashot",  # Maariv breaking news
-    "https://www.inn.co.il/Rss.aspx",                         # Arutz 7 breaking news
-    # Kan has no official RSS. Add it here if one appears.
+    "https://www.ynet.co.il/Integration/StoryRss1854.xml",       # ynet breaking news
+    "https://www.maariv.co.il/rss/rssfeedsmivzakichadashot",     # Maariv breaking news
+    "https://www.inn.co.il/Rss.aspx",                            # Arutz 7 breaking news
+    "https://www.walla.co.il/rss/feed/news/breaking-news",       # Walla breaking news
+    "https://www.israelhayom.co.il/rss.xml"                      # Israel Hayom
 ]
 
 STATE_FILE = "state.json"
