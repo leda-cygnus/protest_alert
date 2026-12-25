@@ -38,7 +38,8 @@ FEEDS = [
 ]
 
 STATE_FILE = "state.json"
-MAX_ITEM_AGE_HOURS = 12      # ignore older news
+MAX_ITEM_AGE_HOURS = 3       # ignore older news (runs are hourly, so 3h is plenty)
+QUIET_HOURS = (23, 7)        # Israel time: all alerts silent from 23:00 to 07:00
 DEDUPE_WINDOW_HOURS = 6      # same event within this time = repeat
 SIMILARITY = 0.55            # 0..1, how similar two titles must be to count as same event
 
@@ -58,7 +59,17 @@ ACTORS = ["פעילי", "פעילים", "חרדים", "קנאים", "הפלג", 
 NOT_PROTEST = [
     "הגבלת ההפגנות", "חוק ההפגנות", "זכות ההפגנה", "מחאה חריפה",
     "מחאה דיפלומטית", "הגיש מחאה", "הגישה מחאה", "מכתב מחאה",
+    "זכות המחאה", "זכות להפגין", "הזכות להפגין",
 ]
+# Court and sentencing news: about the past, never an alert
+# (unless the headline also has a road block or something planned)
+COURT = [
+    "גזר הדין", "גזר דין", "נגזר", "נגזרו", "עבודות שירות", "הורשע", "הורשעו",
+    "פסילת רישיון", "שנות מאסר", "חודשי מאסר", "בית המשפט", "בית משפט", "בג\"ץ",
+    "כתב אישום", "הוגש אישום", "נידון", "זוכה", "זוכו", "ערעור",
+]
+OLD_YEAR_RE = re.compile(r"(?<!\d)(?:19|20)\d\d(?!\d)")
+
 # Road blocked for another reason: ignored unless a protest word is present
 OTHER_CAUSE = ["גשמ", "שיטפ", "הצפ", "סערה", "מצוק", "קריסת", "קרס", "תאונ",
                "עבודות", "שריפ", "דליפ", "חפץ חשוד"]
@@ -81,7 +92,8 @@ PLACES = [
     "במרכז הארץ", "גוש דן", "רמת גן", "בני ברק", "פתח תקווה", "גבעתיים",
     "חולון", "הרצליה", "קיבוץ גלויות", "מחלף השלום", "דרך השלום",
     "צומת השלום", "עזריאלי", "צומת בר אילן", "מחלף בר אילן",
-    "אוניברסיטת בר אילן",
+    "אוניברסיטת בר אילן", "בת ים", "רמת השרון", "קריית אונו", "גבעת שמואל",
+    "אור יהודה", "נתיבי איילון",
 ]
 # Street names that also exist in other cities: count only if
 # no other city is named in the same headline.
@@ -94,7 +106,26 @@ OTHER_CITY = [
     "אשדוד", "ביתר", "מודיעין עילית", "אלעד", "צפת", "טבריה", "נתניה",
     "הכנסת", "קריית הממשלה", "יו\"ש", "שומרון", "יהודה ושומרון", "גבעת משה",
     "אשקלון", "עכו", "נצרת", "אילת", "דימונה", "שדרות", "רחובות", "מודיעין",
+    "ב\"ש", "כפר סבא", "רעננה", "הוד השרון", "ראש העין", "נס ציונה", "ראשון לציון",
+    "רמלה", "לוד", "קריית גת", "קריית שמונה", "קריית אתא", "קריית ביאליק",
+    "קריית מוצקין", "קריית ים", "קריות", "טירת כרמל", "נשר", "זכרון יעקב", "כרכור",
+    "פרדס חנה", "חדרה", "אור עקיבא", "קיסריה", "טייבה", "טירה", "כפר קאסם",
+    "אום אל-פחם", "אום אל פחם", "באקה", "שפרעם", "סחנין", "רהט", "ערד",
+    "מצפה רמון", "נתיבות", "אופקים", "גדרה", "יבנה", "קריית מלאכי", "בית שאן",
+    "עפולה", "כרמיאל", "נהריה", "מעלות", "מירון", "יקנעם", "מגדל העמק", "עמק",
+    "גליל", "רמת הגולן", "ים המלח", "ערבה", "שוהם", "אלקנה", "אריאל",
+    "מעלה אדומים", "גוש עציון", "קריית ארבע", "חברון", "שכם", "רמאללה", "ג'נין",
+    "בית אל", "עפרה", "יצהר", "בקעה", "פולג", "רגר", "גשר המיתרים", "כיכר פריז",
+    "מבשרת", "מוצא", "שער הגיא", "לטרון", "נתב\"ג", "נמל התעופה", "נצרת עילית",
+    "נוף הגליל", "טמרה", "דליית אל-כרמל", "עספיא", "מג'דל שמס", "קצרין",
 ]
+# Words that show a real physical place without naming a town
+# ("צומת X", "מול ביתו של"): the headline is about an event, not an opinion.
+GENERIC_PLACE = re.compile(
+    r"(?<![א-ת])[ובלמהשכ]{0,3}(?:צומת|מחלף|כיכר|גשר|כביש|רחוב|שדרות|כניסה ל|בכניסה ל|מול בית|ליד בית|מתחת לבית|מול מעונ|ליד מעונ)"
+)
+# Nationwide road info (roads authority lists): silent, place "ארצי"
+NATIONWIDE = ["ברחבי הארץ", "בכל הארץ", "בכל רחבי הארץ", "נתיבי ישראל"]
 # Road numbers need an exact match (so 4 does not match 40 or 44)
 ROADS = ["1", "2", "4", "20", "481"]
 
@@ -104,6 +135,8 @@ UPCOMING = [
     "ייחסמ", "ייסגר", "יחסמו", "מתוכננ", "מתכננים", "קוראים", "קריאה ל",
     "הערב", "מחר", "בהמשך היום", "החל מ", "החל משעה", "בשעות אחר הצהריים",
     "היערכות", "נערך", "נערכ", "צאו מהעבודה", "יצאו", "ייצאו", "הודיעו על",
+    "ינאם", "ינאמו", "לקראת", "יפגינו", "יתכנסו", "יצעדו", "ייערך", "תיערך",
+    "ייערכו", "יגיעו", "יחסמו", "תצא", "ייצא",
 ]
 # Signs it is ALREADY HAPPENING / over
 ONGOING = [
@@ -124,12 +157,25 @@ AFTERMATH = [
 ]
 ACTIVE_HOURS = 3   # a loud center alert in this time = protest already known
 
+FINALS = str.maketrans("ךםןףץ", "כמנפצ")
+
+
+def norm(text: str) -> str:
+    """Final letters -> normal letters, so "נחסם" matches "נחסמ", "מפגין" matches "מפגינ"."""
+    return text.translate(FINALS)
+
+
 CLOCK = re.compile(r"(?<!\d)((?:[01]?\d|2[0-3]):[0-5]\d)(?!\d)")
 # "במרכז" alone = central Israel, but not "במרכז ירושלים", "במרכז העיר" etc.
-CENTER_RE = re.compile(r"במרכז(?![\w\-])(?!\s+(?:ירושלים|חיפה|באר|העיר|של|המסחרי|הקניות|הכנסים|לבריאות|רפואי))")
-ROAD_RE = re.compile(r"(?:כביש|כבישים|נתיבי)\s*(" + "|".join(ROADS) + r")(?!\d)")
+CENTER_RE = re.compile(norm(r"במרכז(?![\w\-])(?!\s+(?:ירושלים|חיפה|באר|העיר|של|המסחרי|הקניות|הכנסים|לבריאות|רפואי))"))
+ROAD_RE = re.compile(norm(r"(?:כביש|כבישים|נתיבי)\s*(" + "|".join(ROADS) + r")(?!\d)"))
+ANY_ROAD_RE = re.compile(norm(r"(?:כביש|כבישים)\s*(\d+)"))
 
-IL_TZ = timezone(timedelta(hours=2))  # good enough for "is this clock time later today"
+try:
+    from zoneinfo import ZoneInfo
+    IL_TZ = ZoneInfo("Asia/Jerusalem")      # handles summer time
+except Exception:
+    IL_TZ = timezone(timedelta(hours=2))
 
 # ---------------------------------------------------------------- helpers
 
@@ -145,7 +191,27 @@ def clean(text: str) -> str:
 
 
 def hits(text: str, words) -> list:
-    return [w for w in words if w in text]
+    """Substring match, ignoring Hebrew final letters."""
+    n = norm(text)
+    return [w for w in words if norm(w) in n]
+
+
+_place_re = {}
+
+
+def place_hits(text: str, names) -> list:
+    """Whole-word match for place names, allowing Hebrew prefixes (ב, ל, מ, ו, ה, ש, כ).
+    So "נתניה" does NOT match "נתניהו", but matches "בנתניה"."""
+    n = norm(text)
+    out = []
+    for name in names:
+        r = _place_re.get(name)
+        if r is None:
+            r = _place_re[name] = re.compile(
+                r"(?<![א-ת])[ובלמהשכ]{0,3}" + re.escape(norm(name)) + r"(?![א-ת])")
+        if r.search(n):
+            out.append(name)
+    return out
 
 
 QUOTE_RE = re.compile(r'(?:(?<=^)|(?<=[\s:–\-(]))["“”\'](?![\s])([^"“”]{2,}?)["“”](?=[\s,.:;!?\-–)]|$)')
@@ -158,13 +224,17 @@ def no_quotes(text: str) -> str:
 
 
 def find_places(text: str):
-    places = hits(text, PLACES) + [f"כביש {m}" for m in ROAD_RE.findall(text)]
-    if CENTER_RE.search(text):
+    """Return (center places, other places, generic place found)."""
+    n = norm(text)
+    places = place_hits(text, PLACES) + [f"כביש {m}" for m in ROAD_RE.findall(n)]
+    if CENTER_RE.search(n):
         places.append("במרכז")
-    other = hits(text, OTHER_CITY)
+    other = place_hits(text, OTHER_CITY)
+    other += [f"כביש {m}" for m in ANY_ROAD_RE.findall(n) if m not in ROADS]
     if not other:
-        places += hits(text, STREETS)
-    return places, other
+        places += place_hits(text, STREETS)
+    generic = bool(GENERIC_PLACE.search(n)) or bool(hits(text, NATIONWIDE))
+    return places, other, generic
 
 
 def short(names):
@@ -194,12 +264,24 @@ def classify(title: str, summary: str = "", now: datetime | None = None):
         return None, {}
     if hits(t, NOT_PROTEST) or (not protest and hits(t, OTHER_CAUSE)):
         return None, {}
+    # Court news, or an event from an earlier year ("ב-2023"): not happening now
+    this_year = str((now or datetime.now(IL_TZ)).year)
+    old_year = any(y != this_year and y != str(int(this_year) + 1) for y in OLD_YEAR_RE.findall(t))
+    future = hits(t, UPCOMING)
+    if (hits(t, COURT) or old_year) and not block and not future:
+        return None, {}
 
     # 2. Place: title first, summary only if the title names no place
-    places, other = find_places(t)
+    places, other, generic = find_places(t)
     if not places and not other:
-        places, other = find_places(sm)
+        p2, o2, g2 = find_places(sm)
+        if p2 or o2:
+            places, other = p2, o2
+        generic = generic or g2
     if hits(t, FOREIGN) and not places and not other:
+        return None, {}
+    # No place at all = talk ABOUT protests (a judge, the UN, a minister), not a protest
+    if not places and not other and not generic:
         return None, {}
     center = bool(places)
 
@@ -220,7 +302,8 @@ def classify(title: str, summary: str = "", now: datetime | None = None):
         kind = "ended"
     # Follow-up news: arrest words, but no road block and nothing planned
     aftermath = bool(hits(t, AFTERMATH)) and not block and not up
-    where = short(places) if center else (short(other) or ["בארץ"])
+    where = short(places) if center else (short(other) or
+                                           (["ארצי"] if hits(t, NATIONWIDE) else ["בארץ"]))
     return kind, {"places": where, "center": center, "up": up, "on": on,
                   "aftermath": aftermath}
 
@@ -233,6 +316,10 @@ def is_loud(kind, d, recent, now):
       because it may be the first sign that a protest is happening now."""
     if not d["center"] or kind == "ended":
         return False
+    h = now.astimezone(IL_TZ).hour
+    start, end = QUIET_HOURS
+    if (h >= start or h < end) if start > end else (start <= h < end):
+        return False   # night: never ring
     if d.get("aftermath"):
         cutoff = now - timedelta(hours=ACTIVE_HOURS)
         known = any(r.get("loud") and datetime.fromisoformat(r["time"]) > cutoff
